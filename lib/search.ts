@@ -1,8 +1,6 @@
-import { Opportunity } from "./opportunities";
+import { Opportunity, Timeframe } from "./types";
 
-export type Timeframe = "week" | "month";
-
-function todayISO(): string {
+export function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
@@ -12,35 +10,19 @@ function daysFromNowISO(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function matchesLocation(opportunity: Opportunity, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-
-  const isZipQuery = /^\d+$/.test(q);
-  if (isZipQuery) {
-    return opportunity.zip.startsWith(q);
-  }
-
-  const cityState = `${opportunity.city}, ${opportunity.state}`.toLowerCase();
-  return (
-    opportunity.city.toLowerCase().includes(q) ||
-    opportunity.state.toLowerCase() === q ||
-    cityState.includes(q)
-  );
+export function getDateRange(timeframe: Timeframe): { start: string; end: string } {
+  return {
+    start: todayISO(),
+    end: daysFromNowISO(timeframe === "week" ? 7 : 30),
+  };
 }
 
-function matchesTimeframe(opportunity: Opportunity, timeframe: Timeframe): boolean {
-  const start = todayISO();
-  const end = daysFromNowISO(timeframe === "week" ? 7 : 30);
-  return opportunity.date >= start && opportunity.date <= end;
-}
-
-export function searchOpportunities(
-  opportunities: Opportunity[],
-  query: string,
-  timeframe: Timeframe
-): Opportunity[] {
+// Defensive post-filter: Claude is asked to only return opportunities within
+// the requested date range, but this guards against dates that drift outside
+// it (e.g. a hallucinated or misread date).
+export function withinDateRange(opportunities: Opportunity[], timeframe: Timeframe): Opportunity[] {
+  const { start, end } = getDateRange(timeframe);
   return opportunities
-    .filter((o) => matchesLocation(o, query) && matchesTimeframe(o, timeframe))
+    .filter((o) => o.date >= start && o.date <= end)
     .sort((a, b) => a.date.localeCompare(b.date));
 }

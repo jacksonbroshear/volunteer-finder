@@ -1,10 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { getMockOpportunities } from "@/lib/opportunities";
-import { searchOpportunities, Timeframe } from "@/lib/search";
-
-const ALL_OPPORTUNITIES = getMockOpportunities();
+import { useState } from "react";
+import { Opportunity, Timeframe } from "@/lib/types";
 
 function formatDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
@@ -19,16 +16,45 @@ function formatDate(iso: string): string {
 export default function Home() {
   const [query, setQuery] = useState("");
   const [timeframe, setTimeframe] = useState<Timeframe>("week");
-  const [submittedQuery, setSubmittedQuery] = useState<string | null>(null);
+  const [results, setResults] = useState<Opportunity[] | null>(null);
+  const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const results = useMemo(() => {
-    if (submittedQuery === null) return [];
-    return searchOpportunities(ALL_OPPORTUNITIES, submittedQuery, timeframe);
-  }, [submittedQuery, timeframe]);
+  async function runSearch(location: string, tf: Timeframe) {
+    setLoading(true);
+    setError(null);
+    setResults(null);
+    setSearchedQuery(location);
+    try {
+      const res = await fetch("/api/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ location, timeframe: tf }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error ?? "Search failed. Please try again.");
+      }
+      setResults(data.opportunities);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Search failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmittedQuery(query);
+    if (!query.trim() || loading) return;
+    runSearch(query.trim(), timeframe);
+  }
+
+  function handleTimeframe(tf: Timeframe) {
+    setTimeframe(tf);
+    if (searchedQuery && !loading) {
+      runSearch(searchedQuery, tf);
+    }
   }
 
   return (
@@ -56,9 +82,10 @@ export default function Home() {
           />
           <button
             type="submit"
-            className="rounded-md bg-foreground text-background px-5 py-2.5 font-medium hover:opacity-90 transition-opacity"
+            disabled={loading}
+            className="rounded-md bg-foreground text-background px-5 py-2.5 font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
           >
-            Search
+            {loading ? "Searching..." : "Search"}
           </button>
         </form>
 
@@ -67,8 +94,9 @@ export default function Home() {
             <button
               key={tf}
               type="button"
-              onClick={() => setTimeframe(tf)}
-              className={`rounded-full px-4 py-1.5 border transition-colors ${
+              onClick={() => handleTimeframe(tf)}
+              disabled={loading}
+              className={`rounded-full px-4 py-1.5 border transition-colors disabled:opacity-50 ${
                 timeframe === tf
                   ? "bg-foreground text-background border-foreground"
                   : "border-black/10 dark:border-white/15 hover:border-black/30 dark:hover:border-white/40"
@@ -80,20 +108,33 @@ export default function Home() {
         </div>
 
         <div className="flex flex-col gap-3">
-          {submittedQuery === null && (
+          {searchedQuery === null && !loading && (
             <p className="text-center text-sm text-foreground/50">
               Try searching a city like &quot;Chicago&quot; or a zip like &quot;94110&quot;.
             </p>
           )}
 
-          {submittedQuery !== null && results.length === 0 && (
+          {loading && (
+            <p className="text-center text-sm text-foreground/50 animate-pulse">
+              Searching the web for volunteer opportunities near &quot;{searchedQuery}&quot;...
+              This can take up to a minute.
+            </p>
+          )}
+
+          {error && (
+            <p className="text-center text-sm text-red-600 dark:text-red-400">
+              {error}
+            </p>
+          )}
+
+          {!loading && !error && results !== null && results.length === 0 && (
             <p className="text-center text-sm text-foreground/50">
-              No opportunities found for &quot;{submittedQuery}&quot; in the next{" "}
+              No opportunities found for &quot;{searchedQuery}&quot; in the next{" "}
               {timeframe === "week" ? "7" : "30"} days.
             </p>
           )}
 
-          {results.map((o) => (
+          {results?.map((o) => (
             <div
               key={o.id}
               className="rounded-lg border border-black/10 dark:border-white/15 p-4 flex flex-col gap-1"
@@ -106,9 +147,20 @@ export default function Home() {
               </div>
               <p className="text-sm text-foreground/70">{o.org}</p>
               <p className="text-sm text-foreground/70">
-                {o.city}, {o.state} {o.zip} &middot; {o.time}
+                {o.city}, {o.state} {o.zip && `${o.zip} `}
+                {o.time && <>&middot; {o.time}</>}
               </p>
               <p className="text-sm text-foreground/60 mt-1">{o.description}</p>
+              {o.url && (
+                <a
+                  href={o.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm underline underline-offset-2 text-foreground/70 hover:text-foreground mt-1 w-fit"
+                >
+                  View listing &rarr;
+                </a>
+              )}
             </div>
           ))}
         </div>
